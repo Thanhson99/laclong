@@ -1,0 +1,3 @@
+email,provider,display_name,plan,priority,enabled,notes
+account1@example.test,openai-codex,Main Account,plus,10,true,Primary account
+account2@example.test,openai-codex,Backup Account,plus,20,true,Backup account

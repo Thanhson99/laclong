@@ -1,0 +1,129 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "${DASHBOARD_PORT:-8080}:80"
+    volumes:
+      - ./infrastructure/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./apps/dashboard/public:/var/www/html/public:ro
+    depends_on:
+      dashboard:
+        condition: service_started
+      gateway:
+        condition: service_healthy
+      account-worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/gateway/Dockerfile
+    environment:
+      NODE_ENV: development
+      GATEWAY_HOST: 0.0.0.0
+      GATEWAY_PORT: 3000
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+    ports:
+      - "${GATEWAY_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/dashboard/Dockerfile
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      APP_DEBUG: ${APP_DEBUG:-true}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+      DB_HOST: mysql
+      DB_DATABASE: ${MYSQL_DATABASE:-laclong}
+      DB_USERNAME: ${MYSQL_USER:-laclong}
+      DB_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      REDIS_HOST: redis
+      QUEUE_CONNECTION: redis
+      LACLONG_CREDENTIAL_VAULT_DRIVER: ${LACLONG_CREDENTIAL_VAULT_DRIVER:-encrypted-file}
+      LACLONG_CREDENTIAL_VAULT_PATH: /var/www/html/storage/laclong/vault
+      LACLONG_CREDENTIAL_MASTER_KEY: ${LACLONG_CREDENTIAL_MASTER_KEY:-change-me-change-me-change-me-change-me}
+      LACLONG_WORKER_INTERNAL_TOKEN: ${LACLONG_WORKER_INTERNAL_TOKEN:-local-dev-token}
+      LACLONG_WORKER_BASE_URL: http://account-worker:3010
+      LACLONG_ACCOUNT_STORAGE_ROOT: /data/laclong/accounts
+    volumes:
+      - laclong_account_data:/data/laclong/accounts
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -v >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  account-worker:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/account-worker/Dockerfile
+    environment:
+      NODE_ENV: development
+      LACLONG_WORKER_HOST: 0.0.0.0
+      LACLONG_WORKER_PORT: 3010
+      LACLONG_WORKER_INTERNAL_TOKEN: ${LACLONG_WORKER_INTERNAL_TOKEN:-local-dev-token}
+      LACLONG_ACCOUNT_STORAGE_ROOT: /data/laclong/accounts
+      LACLONG_WORKER_RUNTIME: docker
+      CODEX_BIN: ${CODEX_BIN:-codex}
+      OPENAI_LOGIN_ALLOWED_HOSTS: ${OPENAI_LOGIN_ALLOWED_HOSTS:-auth.openai.com,chatgpt.com}
+    ports:
+      - "${ACCOUNT_WORKER_PORT:-3010}:3010"
+    volumes:
+      - laclong_account_data:/data/laclong/accounts
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3010/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-laclong}
+      MYSQL_USER: ${MYSQL_USER:-laclong}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change-me}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change-root}
+      TZ: ${APP_TIMEZONE:-Asia/Ho_Chi_Minh}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql-data:
+  redis-data:
+  laclong_account_data:

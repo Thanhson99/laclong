@@ -1,0 +1,22 @@
+name: Repository Checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config >/dev/null
+      - run: test ! -f .env
+      - run: test -f README.md
+      - run: test -f SECURITY.md
+      - run: test -f docs/architecture.md
+      - run: test -f docs/roadmap.md
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node -e "for (const file of ['package.json','services/gateway/package.json','apps/dashboard/composer.json']) JSON.parse(require('fs').readFileSync(file, 'utf8'))"
